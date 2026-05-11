@@ -52,6 +52,7 @@ version = "0.1.0"
 name = "chipchip-mq"
 version = "0.1.0"
 dependencies = [
+ "chipchip-core",
  "macroquad",
 ]
 

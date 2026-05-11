@@ -21,9 +21,9 @@ const FONT: [u8; 80] = [
 ];
 
 pub struct ChipChip {
-    ram: [u8; 4096],
-    display: [bool; 64 * 32],
-    pc: u16,
+    pub ram: [u8; 4096],
+    pub display: [bool; 64 * 32],
+    pub pc: u16,
     index: u16,
     stack: [u16; STACK_SIZE],
     stack_pointer: u8,
@@ -46,13 +46,23 @@ impl ChipChip {
             registers: [0; 16],
         };
 
-        emulator.ram[0x050..0x09F].copy_from_slice(&FONT);
+        emulator.ram[0x050..0x0A0].copy_from_slice(&FONT);
 
         emulator
     }
 
+    pub fn load(&mut self, rom: Vec<u8>) {
+        let slice = rom.as_slice();
+        self.ram[0x200..(0x200 + rom.len())].copy_from_slice(slice);
+    }
+
     pub fn read(&self, address: u16) -> u8 {
         self.ram[address as usize]
+    }
+
+    pub fn tick(&mut self) {
+        let instruction = self.fetch();
+        self.execute(instruction);
     }
 
     pub fn fetch(&mut self) -> u16 {
@@ -61,7 +71,7 @@ impl ChipChip {
 
         self.pc += 2;
 
-        ((first_byte << 8) as u16) | second_byte as u16
+        ((first_byte as u16) << 8) | second_byte as u16
     }
 
     pub fn execute(&mut self, instruction: u16) {
@@ -75,6 +85,7 @@ impl ChipChip {
         let nnn = instruction & 0x0FFF;
 
         match (n1, n2, n3, n4) {
+            (0, 0, 0, 0) => {}
             // Clear Screen
             (0, 0, 0xE, 0) => self.display = [false; 64 * 32],
             // Jump
@@ -88,11 +99,13 @@ impl ChipChip {
             // Draw
             (0xD, x, y, _) => {
                 // Fetch the x and y coordinates from the registers, wrapping them if needed
-                let x = self.registers[x as usize] % 64;
-                let y = self.registers[y as usize] % 32;
+                let x = self.registers[x as usize];
+                let y = self.registers[y as usize];
 
                 // Set the overflow register to false (0) as a default
                 self.registers[0xF] = 0;
+
+                let mut flipped = false;
 
                 for i in 0..n4 {
                     if y as u16 + i > 31 {
@@ -101,22 +114,42 @@ impl ChipChip {
 
                     let data = self.read(self.index + i);
 
-                    for pixel in 7..0 {
-                        if x + (7 - pixel) > 63 {
-                            break;
-                        }
+                    for pixel in 0..8 {
+                        // if x + (7 - pixel) > 63 {
+                        //     break;
+                        // }
 
-                        let location = (i * 32 + (7 - pixel as u16)) as usize;
-                        let new_value = ((data & (2_u8.pow(pixel as u32))) >> pixel) == 0;
-                        let old_value = self.display[location];
+                        // let location = (i * 32 + (7 - pixel as u16)) as usize;
+                        // let new_value = ((data & (2_u8.pow(pixel as u32))) >> pixel) == 0;
+                        // let old_value = self.display[location];
 
-                        if new_value & old_value == true {
-                            self.display[location] = false;
-                            self.registers[0xF] = 1;
-                        } else if new_value == true {
-                            self.display[location] = true;
+                        // println!("{} {}", new_value, old_value);
+
+                        // if new_value & old_value == true {
+                        //     self.display[location] = false;
+                        //     self.registers[0xF] = 1;
+                        //     println!("Flipped pixel");
+                        // } else if new_value == true {
+                        //     self.display[location] = true;
+                        //     println!("White pixel !")
+                        // }
+
+                        if (data & (0x80 >> pixel)) != 0 {
+                            let pixel_x = (x + pixel) as usize % 128;
+                            let pixel_y = (y as u16 + i) as usize % 64;
+                            println!("{} {}", pixel_x, pixel_y);
+
+                            let idx = 64 * pixel_y + pixel_x;
+                            flipped |= self.display[idx];
+                            self.display[idx] ^= true;
                         }
                     }
+                }
+
+                if flipped {
+                    self.registers[0xF] = 1;
+                } else {
+                    self.registers[0xF] = 0;
                 }
             }
             (_, _, _, _) => todo!(),
